@@ -408,9 +408,9 @@ plotVolcano <- function(ome, volcano_groups, volcano_contrasts, df, stat_params,
     )
 
     if ("significant" %in% label_mode) {
-      sig_rows <- df[!is.na(df$Significant) & df$Significant == TRUE, , drop = FALSE]
+      sig_rows <- volcano_select_significant(df, label_mode, n_top, top = FALSE)
     } else if ("significant_top20" %in% label_mode) {
-      sig_rows <- volcano_label_top_significant_subset(df, n_top)
+      sig_rows <- volcano_select_significant(df, label_mode, n_top, top = TRUE)
     } else {
       sig_rows <- df[FALSE, , drop = FALSE]
     }
@@ -655,6 +655,50 @@ parse_protein_search_input <- function(raw) {
   tokens[nchar(tokens) > 0]
 }
 
+# Direction settings travel inside label_mode as extra tokens:
+#   "label_up" / "label_down"   direction is ticked
+#   "label_dir_none"            neither direction ticked (label nothing)
+#   "n_up:N" / "n_down:N"       how many top features per direction
+# No direction tokens at all (older callers, tests) = both directions.
+# @noRd
+volcano_dir_flags <- function(label_mode) {
+  if ("label_dir_none" %in% label_mode) return(c(up = FALSE, down = FALSE))
+  up   <- "label_up"   %in% label_mode
+  down <- "label_down" %in% label_mode
+  if (!up && !down) return(c(up = TRUE, down = TRUE))
+  c(up = up, down = down)
+}
+
+# Per-direction top-N from the n_up:/n_down: tokens; falls back to n_top.
+# @noRd
+volcano_dir_counts <- function(label_mode, n_top = volcano_default_top_n()) {
+  get_n <- function(prefix) {
+    m <- grep(paste0("^", prefix, ":"), label_mode, value = TRUE)
+    n <- if (length(m)) suppressWarnings(as.integer(sub("^[^:]*:", "", m[1]))) else NA_integer_
+    if (is.na(n)) as.integer(n_top)[1L] else n
+  }
+  c(up = get_n("n_up"), down = get_n("n_down"))
+}
+
+# Significant features to label, honouring the up/down choices.
+# top = TRUE : top N up-regulated and/or top N down-regulated (N per direction)
+# top = FALSE: all significant in the ticked direction(s)
+# @noRd
+volcano_select_significant <- function(df, label_mode, n_top = volcano_default_top_n(),
+                                       top = TRUE) {
+  sig <- df[!is.na(df$Significant) & df$Significant == TRUE, , drop = FALSE]
+  flags <- volcano_dir_flags(label_mode)
+  cnt   <- volcano_dir_counts(label_mode, n_top)
+  pick <- function(rows, keep, n) {
+    if (!keep) return(rows[FALSE, , drop = FALSE])
+    if (top) volcano_label_top_significant_subset(rows, n) else rows
+  }
+  up <- sig[!is.na(sig$logFC) & sig$logFC > 0, , drop = FALSE]
+  dn <- sig[!is.na(sig$logFC) & sig$logFC < 0, , drop = FALSE]
+  rbind(pick(up, flags[["up"]], cnt[["up"]]),
+        pick(dn, flags[["down"]], cnt[["down"]]))
+}
+
 # Among Significant rows with non-NA logP, keep up to n: sort by decreasing logP,
 # then decreasing abs(logFC). Ties on (logP, abs(logFC)): keep all matching rows
 # at the cutoff (may exceed n).
@@ -714,10 +758,10 @@ volcano_labeled_feature_ids <- function(df_plot, label_mode, poi, n_top = volcan
 
   sig_ids <- character(0)
   if (show_sig) {
-    sig_rows <- df_plot[!is.na(df_plot$Significant) & df_plot$Significant == TRUE, , drop = FALSE]
+    sig_rows <- volcano_select_significant(df_plot, label_mode, n_top, top = FALSE)
     sig_ids <- as.character(sig_rows$id)
   } else if (show_sig_top) {
-    sig_rows <- volcano_label_top_significant_subset(df_plot, n_top)
+    sig_rows <- volcano_select_significant(df_plot, label_mode, n_top, top = TRUE)
     sig_ids <- as.character(sig_rows$id)
   }
 
@@ -864,9 +908,9 @@ add_volcano_labels <- function(p, df, poi, label_mode, y_cutoff,
   )
 
   if (show_sig) {
-    sig_rows <- df[!is.na(df$Significant) & df$Significant == TRUE, , drop = FALSE]
+    sig_rows <- volcano_select_significant(df, label_mode, n_top, top = FALSE)
   } else if (show_sig_top) {
-    sig_rows <- volcano_label_top_significant_subset(df, n_top)
+    sig_rows <- volcano_select_significant(df, label_mode, n_top, top = TRUE)
   } else {
     sig_rows <- df[FALSE, , drop = FALSE]
   }
