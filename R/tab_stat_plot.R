@@ -256,11 +256,26 @@ statPlot_Ome_Server <- function(id,
 
     # label_mode_for_contrast: reads this contrast's stored label modes from
     # the registry. Default character(0) when the contrast is first visited.
+    # Direction + per-direction counts for significant-feature labels, as tokens.
+    # Kept global per ome tab (not per contrast) and appended here so the plot,
+    # PDF export and CSV export all see it through label_mode.
+    label_dir_token <- reactive({
+      up   <- isTRUE(input$label_up   %||% TRUE)
+      down <- isTRUE(input$label_down %||% TRUE)
+      clean_n <- function(x) {
+        if (is.null(x) || !is.numeric(x) || is.na(x) || x < 1) volcano_default_top_n()
+        else as.integer(x)
+      }
+      if (!up && !down) return("label_dir_none")
+      c(if (up)   c("label_up",   paste0("n_up:",   clean_n(input$n_up))),
+        if (down) c("label_down", paste0("n_down:", clean_n(input$n_down))))
+    })
+
     label_mode_for_contrast <- reactive({
       key <- current_contrast_key()
       req(key)
       reg <- label_mode_registry()
-      reg[[key]] %||% character(0)
+      c(reg[[key]] %||% character(0), label_dir_token())
     })
 
     # Setter  -  writes this contrast's label modes into the shared registry.
@@ -522,7 +537,28 @@ statPlot_Ome_Server <- function(id,
           "Top significant and All significant pick plot labels from your results. ",
           "They do not add anything to the manual list below."
         ),
-        uiOutput(ns("top_n_ui")),
+        # --- Direction: tick Up and/or Down; with "Top significant" each ticked
+        # direction gets its own "how many" box. "All significant" ignores the
+        # counts but still respects which directions are ticked.
+        strong("Significant features to show:"),
+        fluidRow(
+          column(6, checkboxInput(ns("label_up"), "Up-regulated", value = TRUE)),
+          column(6, conditionalPanel(
+            condition = "input.label_up && input.label_mode && input.label_mode.indexOf('significant_top20') > -1",
+            numericInput(ns("n_up"), label = NULL, value = volcano_default_top_n(),
+                         min = 1, step = 1),
+            ns = ns
+          ))
+        ),
+        fluidRow(
+          column(6, checkboxInput(ns("label_down"), "Down-regulated", value = TRUE)),
+          column(6, conditionalPanel(
+            condition = "input.label_down && input.label_mode && input.label_mode.indexOf('significant_top20') > -1",
+            numericInput(ns("n_down"), label = NULL, value = volcano_default_top_n(),
+                         min = 1, step = 1),
+            ns = ns
+          ))
+        ),
 
         # --- Label across contrasts ---
         # .volcano-union-checks targets the form-group margin so spacing matches
@@ -842,7 +878,7 @@ statPlot_Ome_Server <- function(id,
                 error = function(e) NULL
               )
               if (is.null(df_c)) return(c_poi)
-              union(c_poi, volcano_labeled_feature_ids(df_c, c_lm, c_poi, c_n_top))
+              union(c_poi, volcano_labeled_feature_ids(df_c, c(c_lm, isolate(label_dir_token())), c_poi, c_n_top))
             }), init = character(0))
           },
           proteins_of_interest()           # "none"  -  per-contrast baseline
@@ -1010,7 +1046,7 @@ statPlot_Ome_Server <- function(id,
               error = function(e) NULL
             )
             if (is.null(df_c)) return(c_poi)
-            union(c_poi, volcano_labeled_feature_ids(df_c, c_lm, c_poi, c_n_top))
+            union(c_poi, volcano_labeled_feature_ids(df_c, c(c_lm, isolate(label_dir_token())), c_poi, c_n_top))
           }), init = character(0))
         },
         {
@@ -1150,7 +1186,7 @@ statPlot_Ome_Server <- function(id,
                 error = function(e) NULL
               )
               if (is.null(df_c)) return(c_poi)
-              union(c_poi, volcano_labeled_feature_ids(df_c, c_lm, c_poi, c_n_top))
+              union(c_poi, volcano_labeled_feature_ids(df_c, c(c_lm, isolate(label_dir_token())), c_poi, c_n_top))
             }), init = character(0))
           },
           poi  # "none"  -  current contrast's POI only
